@@ -108,30 +108,100 @@ mod win_mmap {
     }
 }
 
+#[cfg(unix)]
+mod unix_mmap {
+    use std::fs::File;
+    use std::os::unix::io::AsRawFd;
+    use std::ptr;
+    use std::slice;
+
+    const PROT_READ: i32 = 0x1;
+    const MAP_PRIVATE: i32 = 0x02;
+
+    extern "C" {
+        fn mmap(
+            addr: *mut core::ffi::c_void,
+            len: usize,
+            prot: i32,
+            flags: i32,
+            fd: i32,
+            offset: i64,
+        ) -> *mut core::ffi::c_void;
+        fn munmap(addr: *mut core::ffi::c_void, len: usize) -> i32;
+    }
+
+    pub struct MmapRegion {
+        base_ptr: *mut core::ffi::c_void,
+        len: usize,
+    }
+
+    unsafe impl Send for MmapRegion {}
+    unsafe impl Sync for MmapRegion {}
+
+    impl MmapRegion {
+        pub fn map_file(file: &File, len: usize) -> Result<Self, String> {
+            if len == 0 {
+                return Err("Cannot mmap empty file".into());
+            }
+            unsafe {
+                let fd = file.as_raw_fd();
+                let ptr = mmap(ptr::null_mut(), len, PROT_READ, MAP_PRIVATE, fd, 0);
+                if (ptr as isize) == -1 || ptr.is_null() {
+                    return Err("POSIX mmap failed".into());
+                }
+                Ok(Self { base_ptr: ptr, len })
+            }
+        }
+
+        #[inline]
+        pub fn as_slice(&self) -> &[u8] {
+            unsafe { slice::from_raw_parts(self.base_ptr as *const u8, self.len) }
+        }
+    }
+
+    impl Drop for MmapRegion {
+        fn drop(&mut self) {
+            unsafe {
+                if !self.base_ptr.is_null() && (self.base_ptr as isize) != -1 {
+                    munmap(self.base_ptr, self.len);
+                }
+            }
+        }
+    }
+}
+
 pub enum BackingStore {
     #[cfg(windows)]
     ZeroCopyMmap(win_mmap::MmapRegion),
+    #[cfg(unix)]
+    ZeroCopyMmap(unix_mmap::MmapRegion),
     FallbackBuf(Vec<u8>),
 }
 
 impl BackingStore {
-    pub fn open(path: &Path) -> Result<(Self, bool), String> {
+    pub fn open(path: &Path) -> Result<(Self, bool, &'static str), String> {
         let f = File::open(path).map_err(|e| format!("open {:?}: {}", path, e))?;
         let len = f.metadata().map_err(|e| e.to_string())?.len() as usize;
         #[cfg(windows)]
         {
             if let Ok(mm) = win_mmap::MmapRegion::map_file(&f, len) {
-                return Ok((BackingStore::ZeroCopyMmap(mm), true));
+                return Ok((BackingStore::ZeroCopyMmap(mm), true, "Windows NT MapViewOfFile"));
+            }
+        }
+        #[cfg(unix)]
+        {
+            if let Ok(mm) = unix_mmap::MmapRegion::map_file(&f, len) {
+                return Ok((BackingStore::ZeroCopyMmap(mm), true, "Linux/POSIX Kernel mmap"));
             }
         }
         let buf = fs::read(path).map_err(|e| e.to_string())?;
-        Ok((BackingStore::FallbackBuf(buf), false))
+        Ok((BackingStore::FallbackBuf(buf), false, "Heap Vec Fallback"))
     }
 
     #[inline]
     pub fn bytes(&self) -> &[u8] {
         match self {
-            #[cfg(windows)]
+            #[cfg(any(windows, unix))]
             BackingStore::ZeroCopyMmap(m) => m.as_slice(),
             BackingStore::FallbackBuf(v) => v.as_slice(),
         }
@@ -154,6 +224,7 @@ pub struct TernaryTensorView {
 pub struct TensegrityArena {
     pub store: BackingStore,
     pub is_hardware_mmap: bool,
+    pub mmap_backend: &'static str,
     pub dim: usize,
     pub depth: usize,
     pub vocab_size: usize,
@@ -171,7 +242,7 @@ fn read_f32_le(b: &[u8], off: usize) -> f32 {
 
 impl TensegrityArena {
     pub fn load(path: &Path) -> Result<Self, String> {
-        let (store, is_mmap) = BackingStore::open(path)?;
+        let (store, is_mmap, mmap_backend) = BackingStore::open(path)?;
         let b = store.bytes();
         if b.len() < 64 || &b[0..6] != b"DTOSv1" {
             return Err("Invalid DTOSv1 arena header".into());
@@ -214,6 +285,7 @@ impl TensegrityArena {
         Ok(Self {
             store,
             is_hardware_mmap: is_mmap,
+            mmap_backend,
             dim,
             depth,
             vocab_size,
@@ -571,7 +643,7 @@ fn main() -> Result<(), String> {
     println!(" DAS-TensegrityOS: Non-Von-Neumann Tensor Dataflow Microkernel");
     println!("==================================================================");
     println!(" Arena File         : {:?}", arena_path.file_name().unwrap());
-    println!(" Zero-Copy OS Mmap  : {} (Windows NT MapViewOfFile)", arena.is_hardware_mmap);
+    println!(" Zero-Copy OS Mmap  : {} ({})", arena.is_hardware_mmap, arena.mmap_backend);
     println!(" Hardware Threads   : {} parallel worker lanes", hw_threads);
     println!(" Model Geometry     : dim={}, depth={}, ternary_tensors={}", arena.dim, arena.depth, arena.tensors.len());
     println!(
@@ -808,8 +880,10 @@ fn main() -> Result<(), String> {
     let res_dir = root.join("results");
     fs::create_dir_all(&res_dir).map_err(|e| e.to_string())?;
     let report_json = format!(
-        "{{\n  \"hardware_threads\": {},\n  \"zero_copy_windows_mmap\": {},\n  \"arena_file\": {:?},\n  \"num_ternary_tensors\": {},\n  \"packed_2bit_weight_bytes\": {},\n  \"equiv_fp16_weight_bytes\": {},\n  \"equiv_fp32_weight_bytes\": {},\n  \"von_neumann_json_ipc_us\": {:.4},\n  \"non_von_neumann_latent_abi_us\": {:.4},\n  \"ipc_latency_speedup_x\": {:.2},\n  \"von_neumann_cpu_tok_per_sec\": {:.1},\n  \"tensegrity_os_cpu_tok_per_sec\": {:.1},\n  \"cpu_throughput_speedup_x\": {:.2},\n  \"von_neumann_bus_bytes_1024tok\": {},\n  \"tensegrity_os_bus_bytes_1024tok\": {},\n  \"memory_bus_traffic_reduction_x\": {:.2},\n  \"metabolic_tokens_skipped_pct\": {:.1},\n  \"status\": \"PASS\"\n}}\n",
+        "{{\n  \"hardware_threads\": {},\n  \"zero_copy_os_mmap\": {},\n  \"mmap_backend\": {:?},\n  \"zero_copy_windows_mmap\": {},\n  \"arena_file\": {:?},\n  \"num_ternary_tensors\": {},\n  \"packed_2bit_weight_bytes\": {},\n  \"equiv_fp16_weight_bytes\": {},\n  \"equiv_fp32_weight_bytes\": {},\n  \"von_neumann_json_ipc_us\": {:.4},\n  \"non_von_neumann_latent_abi_us\": {:.4},\n  \"ipc_latency_speedup_x\": {:.2},\n  \"von_neumann_cpu_tok_per_sec\": {:.1},\n  \"tensegrity_os_cpu_tok_per_sec\": {:.1},\n  \"cpu_throughput_speedup_x\": {:.2},\n  \"von_neumann_bus_bytes_1024tok\": {},\n  \"tensegrity_os_bus_bytes_1024tok\": {},\n  \"memory_bus_traffic_reduction_x\": {:.2},\n  \"metabolic_tokens_skipped_pct\": {:.1},\n  \"status\": \"PASS\"\n}}\n",
         workers,
+        arena.is_hardware_mmap,
+        arena.mmap_backend,
         arena.is_hardware_mmap,
         arena_path.file_name().unwrap().to_string_lossy(),
         arena.tensors.len(),
