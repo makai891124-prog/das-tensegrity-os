@@ -1,0 +1,12 @@
+{
+  "total_theorems": 108,
+  "zero_axiom": 7,
+  "no_choice": 30,
+  "std_three": 71,
+  "module7": {
+    "total": 18,
+    "zero_ax": 1,
+    "no_choice": 9,
+    "std_three": 8
+  }
+}

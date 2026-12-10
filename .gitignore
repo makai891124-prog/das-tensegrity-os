@@ -1,0 +1,24 @@
+# Rust build target
+rust_os_kernel/target/
+
+# Large binary weights (published to Hugging Face Hub `makai891124/das-tensegrity-lm`)
+checkpoints/*.pt
+checkpoints/*.tensegrity
+
+# Python cache
+__pycache__/
+*.py[cod]
+
+# LaTeX build intermediates (keep .tex and final .pdf!)
+*.aux
+*.log
+*.toc
+*.out
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+*.xdv
+
+# OS
+.DS_Store
+Thumbs.db

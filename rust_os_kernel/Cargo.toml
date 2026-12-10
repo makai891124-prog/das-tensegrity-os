@@ -1,0 +1,13 @@
+[package]
+name = "tensegrity-os-kernel"
+version = "0.1.0"
+edition = "2021"
+authors = ["Ma Kai <makai891124-prog@users.noreply.github.com>"]
+license = "MIT"
+description = "Pure-Rust Non-Von-Neumann Direct-Coupled Tensor Dataflow Operating Microkernel for DAS-TensegrityOS (zero external crate dependencies)"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"

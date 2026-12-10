@@ -1,0 +1,280 @@
+{
+  "hardware": "NVIDIA GeForce RTX 4070 Ti SUPER",
+  "dataset": "WikiText-103 BPE-8k (wt103_bpe8k_train/valid/test.u16, V=8192)",
+  "tokens_trained_per_model": 921600,
+  "symplectic_reversibility_audit": {
+    "fixed_point_int64_8layer_bit_error": 0,
+    "float32_ste_roundtrip_mean_error": 0.0005508331669261679,
+    "float32_ste_roundtrip_cosine": 0.9999616146087646,
+    "reversible_vs_standard_grad_cosine": 0.9999923706054688,
+    "depths_tested": [
+      4,
+      8,
+      12,
+      16,
+      20
+    ],
+    "standard_stored_activation_mb": [
+      166.34,
+      306.79,
+      447.23,
+      587.69,
+      728.13
+    ],
+    "symplectic_reversible_activation_mb": [
+      26.89,
+      26.89,
+      26.89,
+      26.89,
+      26.89
+    ],
+    "activation_memory_reduction_at_L20_x": 27.08,
+    "status": "PASS"
+  },
+  "models": {
+    "Dense_VonNeumann_LLaMA": {
+      "name": "Dense-VonNeumann-LLaMA",
+      "final_val_loss": 6.0038,
+      "final_val_ppl": 404.97,
+      "heldout_test_loss": 6.031,
+      "heldout_test_ppl": 416.14,
+      "infer_throughput_tok_per_sec": 472982.3,
+      "memory": {
+        "total_params": 29364736,
+        "fp32_weight_bytes": 117458944,
+        "fp16_weight_bytes": 58729472,
+        "deployed_weight_bytes": 58729472,
+        "infer_kv_state_bytes_at_4k": 67108864,
+        "active_strut_token_fraction": 1.0,
+        "active_expert_ratio": 1.0
+      },
+      "curve": [
+        {
+          "step": 1,
+          "tokens_seen": 2048,
+          "train_loss": 9.1059,
+          "val_loss": 8.7702,
+          "val_ppl": 6439.71,
+          "tok_per_sec": 3036.7
+        },
+        {
+          "step": 75,
+          "tokens_seen": 153600,
+          "train_loss": 6.799,
+          "val_loss": 7.0222,
+          "val_ppl": 1121.2,
+          "tok_per_sec": 47104.1
+        },
+        {
+          "step": 150,
+          "tokens_seen": 307200,
+          "train_loss": 6.4399,
+          "val_loss": 6.6237,
+          "val_ppl": 752.7,
+          "tok_per_sec": 50785.4
+        },
+        {
+          "step": 225,
+          "tokens_seen": 460800,
+          "train_loss": 5.9871,
+          "val_loss": 6.3802,
+          "val_ppl": 590.05,
+          "tok_per_sec": 53740.1
+        },
+        {
+          "step": 300,
+          "tokens_seen": 614400,
+          "train_loss": 6.2318,
+          "val_loss": 6.2303,
+          "val_ppl": 507.93,
+          "tok_per_sec": 55672.2
+        },
+        {
+          "step": 375,
+          "tokens_seen": 768000,
+          "train_loss": 6.2305,
+          "val_loss": 6.1068,
+          "val_ppl": 448.88,
+          "tok_per_sec": 56814.2
+        },
+        {
+          "step": 450,
+          "tokens_seen": 921600,
+          "train_loss": 5.9659,
+          "val_loss": 6.0038,
+          "val_ppl": 404.97,
+          "tok_per_sec": 58230.9
+        }
+      ]
+    },
+    "H2Q_Kronecker_Legacy": {
+      "name": "H2Q-Kronecker-Legacy",
+      "final_val_loss": 6.0664,
+      "final_val_ppl": 431.14,
+      "heldout_test_loss": 6.0847,
+      "heldout_test_ppl": 439.09,
+      "infer_throughput_tok_per_sec": 221034.3,
+      "memory": {
+        "total_params": 4877312,
+        "fp32_weight_bytes": 19509248,
+        "fp16_weight_bytes": 9754624,
+        "deployed_weight_bytes": 19509248,
+        "infer_kv_state_bytes_at_4k": 33554432,
+        "active_strut_token_fraction": 1.0,
+        "active_expert_ratio": 1.0
+      },
+      "curve": [
+        {
+          "step": 1,
+          "tokens_seen": 2048,
+          "train_loss": 9.1306,
+          "val_loss": 8.5521,
+          "val_ppl": 5177.55,
+          "tok_per_sec": 2873.4
+        },
+        {
+          "step": 75,
+          "tokens_seen": 153600,
+          "train_loss": 6.9523,
+          "val_loss": 7.1784,
+          "val_ppl": 1310.77,
+          "tok_per_sec": 19171.4
+        },
+        {
+          "step": 150,
+          "tokens_seen": 307200,
+          "train_loss": 6.4748,
+          "val_loss": 6.6647,
+          "val_ppl": 784.25,
+          "tok_per_sec": 20316.5
+        },
+        {
+          "step": 225,
+          "tokens_seen": 460800,
+          "train_loss": 6.0335,
+          "val_loss": 6.4012,
+          "val_ppl": 602.57,
+          "tok_per_sec": 20810.3
+        },
+        {
+          "step": 300,
+          "tokens_seen": 614400,
+          "train_loss": 6.2296,
+          "val_loss": 6.2665,
+          "val_ppl": 526.62,
+          "tok_per_sec": 21230.1
+        },
+        {
+          "step": 375,
+          "tokens_seen": 768000,
+          "train_loss": 6.2746,
+          "val_loss": 6.1588,
+          "val_ppl": 472.86,
+          "tok_per_sec": 21294.1
+        },
+        {
+          "step": 450,
+          "tokens_seen": 921600,
+          "train_loss": 6.0279,
+          "val_loss": 6.0664,
+          "val_ppl": 431.14,
+          "tok_per_sec": 21567.1
+        }
+      ]
+    },
+    "DAS_Tensegrity_LM": {
+      "name": "DAS-Tensegrity-LM",
+      "final_val_loss": 6.0634,
+      "final_val_ppl": 429.83,
+      "heldout_test_loss": 6.0633,
+      "heldout_test_ppl": 429.81,
+      "infer_throughput_tok_per_sec": 17740.3,
+      "memory": {
+        "total_params": 13562168,
+        "ternary_params": 8224768,
+        "fp32_weight_bytes": 54248672,
+        "fp16_weight_bytes": 27124336,
+        "packed_tensegrity_weight_bytes": 7393592,
+        "infer_kv_state_bytes_at_4k": 2195456,
+        "active_strut_token_fraction": 0.6001,
+        "active_expert_ratio": 0.25,
+        "deployed_weight_bytes": 7393592
+      },
+      "curve": [
+        {
+          "step": 1,
+          "tokens_seen": 2048,
+          "train_loss": 9.0962,
+          "val_loss": 9.0277,
+          "val_ppl": 8330.54,
+          "tok_per_sec": 395.8
+        },
+        {
+          "step": 75,
+          "tokens_seen": 153600,
+          "train_loss": 6.9002,
+          "val_loss": 7.1077,
+          "val_ppl": 1221.32,
+          "tok_per_sec": 2260.1
+        },
+        {
+          "step": 150,
+          "tokens_seen": 307200,
+          "train_loss": 6.5027,
+          "val_loss": 6.7282,
+          "val_ppl": 835.66,
+          "tok_per_sec": 2616.5
+        },
+        {
+          "step": 225,
+          "tokens_seen": 460800,
+          "train_loss": 5.9984,
+          "val_loss": 6.472,
+          "val_ppl": 646.78,
+          "tok_per_sec": 2903.6
+        },
+        {
+          "step": 300,
+          "tokens_seen": 614400,
+          "train_loss": 6.2651,
+          "val_loss": 6.2977,
+          "val_ppl": 543.34,
+          "tok_per_sec": 2868.8
+        },
+        {
+          "step": 375,
+          "tokens_seen": 768000,
+          "train_loss": 6.2554,
+          "val_loss": 6.1745,
+          "val_ppl": 480.33,
+          "tok_per_sec": 2798.5
+        },
+        {
+          "step": 450,
+          "tokens_seen": 921600,
+          "train_loss": 5.9961,
+          "val_loss": 6.0634,
+          "val_ppl": 429.83,
+          "tok_per_sec": 2726.7
+        }
+      ]
+    }
+  },
+  "compression_achievements_vs_dense_llama": {
+    "deployed_weight_compression_vs_fp16_x": 7.94,
+    "deployed_weight_compression_vs_fp32_x": 15.89,
+    "kv_state_memory_compression_at_4k_x": 30.57,
+    "activation_vram_compression_at_L20_x": 27.08,
+    "metabolic_ffn_token_compute_skipped_pct": 40.0,
+    "active_strut_parameter_fraction_pct": 25.0,
+    "test_ppl_dense_llama": 416.14,
+    "test_ppl_h2q_legacy": 439.09,
+    "test_ppl_das_tensegrity": 429.81
+  },
+  "exported_non_von_neumann_arena": {
+    "arena_path": "D:\\manhua\\das-tensegrity-os\\checkpoints\\das_tensegrity_wt103.tensegrity",
+    "num_ternary_tensors": 225,
+    "raw_packed_trit_bytes": 2056192,
+    "arena_file_bytes": 2070656
+  }
+}
