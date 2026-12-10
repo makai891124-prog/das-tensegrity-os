@@ -1,0 +1,164 @@
+{
+  "cloud_platform": "Google Colab Pro+ Remote Kernel (via official `google-colab-cli` & `ColabHybridClient`)",
+  "cloud_gpu": "NVIDIA L4",
+  "cloud_vram_mib": 22563.1,
+  "cloud_vcpus": 12,
+  "cuda_version": "13.0",
+  "symplectic_32_layer_vram_audit": {
+    "depths": [
+      4,
+      8,
+      16,
+      24,
+      32
+    ],
+    "seq_len": 256,
+    "standard_stored_activation_mb": [
+      174.6,
+      307.05,
+      588.21,
+      869.35,
+      1150.51
+    ],
+    "symplectic_reversible_activation_mb": [
+      26.89,
+      26.89,
+      26.89,
+      26.89,
+      26.89
+    ],
+    "reduction_at_L32_x": 42.79
+  },
+  "scale_12layer_T256_models": {
+    "Dense_LLaMA_12L": {
+      "final_val_ppl": 638.73,
+      "heldout_test_loss": 6.4069,
+      "heldout_test_ppl": 605.99,
+      "memory_at_8k": {
+        "total_params": 41949696,
+        "fp32_weight_bytes": 167798784,
+        "fp16_weight_bytes": 83899392,
+        "deployed_weight_bytes": 83899392,
+        "infer_kv_state_bytes_at_4k": 201326592,
+        "active_strut_token_fraction": 1.0,
+        "active_expert_ratio": 1.0
+      },
+      "curve": [
+        {
+          "step": 1,
+          "val_loss": 8.7167,
+          "val_ppl": 6104.13,
+          "tok_s": 4277.7
+        },
+        {
+          "step": 75,
+          "val_loss": 7.2241,
+          "val_ppl": 1372.1,
+          "tok_s": 41896.8
+        },
+        {
+          "step": 150,
+          "val_loss": 6.8285,
+          "val_ppl": 923.77,
+          "tok_s": 44523.7
+        },
+        {
+          "step": 225,
+          "val_loss": 6.5787,
+          "val_ppl": 719.63,
+          "tok_s": 45453.4
+        },
+        {
+          "step": 300,
+          "val_loss": 6.4595,
+          "val_ppl": 638.73,
+          "tok_s": 45923.5
+        }
+      ]
+    },
+    "DAS_Tensegrity_12L": {
+      "final_val_ppl": 500.64,
+      "heldout_test_loss": 6.1634,
+      "heldout_test_ppl": 475.04,
+      "memory_at_8k": {
+        "total_params": 17705140,
+        "ternary_params": 12320768,
+        "fp32_weight_bytes": 70820560,
+        "fp16_weight_bytes": 35410280,
+        "packed_tensegrity_weight_bytes": 8464564,
+        "infer_kv_state_bytes_at_4k": 6438912,
+        "active_strut_token_fraction": 0.5999,
+        "active_expert_ratio": 0.25
+      },
+      "curve": [
+        {
+          "step": 1,
+          "val_loss": 8.9859,
+          "val_ppl": 7989.25,
+          "tok_s": 453.1
+        },
+        {
+          "step": 75,
+          "val_loss": 7.08,
+          "val_ppl": 1187.93,
+          "tok_s": 2432.4
+        },
+        {
+          "step": 150,
+          "val_loss": 6.654,
+          "val_ppl": 775.88,
+          "tok_s": 2511.7
+        },
+        {
+          "step": 225,
+          "val_loss": 6.3621,
+          "val_ppl": 579.47,
+          "tok_s": 2540.5
+        },
+        {
+          "step": 300,
+          "val_loss": 6.2159,
+          "val_ppl": 500.64,
+          "tok_s": 2553.3
+        }
+      ]
+    }
+  },
+  "cloud_12layer_compression_vs_dense": {
+    "weight_compression_vs_fp16_x": 9.91,
+    "weight_compression_vs_fp32_x": 19.82,
+    "kv_state_compression_at_8k_x": 31.27,
+    "symplectic_vram_reduction_at_L32_x": 42.79,
+    "test_ppl_dense_12L": 605.99,
+    "test_ppl_das_tensegrity_12L": 475.04
+  },
+  "exported_12layer_arena": {
+    "arena_path": "/content/das-tensegrity-os/checkpoints/das_tensegrity_12L_cloud.tensegrity",
+    "num_ternary_tensors": 337,
+    "raw_packed_trit_bytes": 3080192,
+    "arena_file_bytes": 3101824
+  },
+  "linux_posix_mmap_rust_microkernel": {
+    "hardware_threads": 12,
+    "zero_copy_os_mmap": true,
+    "mmap_backend": "Linux/POSIX Kernel mmap",
+    "zero_copy_windows_mmap": true,
+    "arena_file": "das_tensegrity_12L_cloud.tensegrity",
+    "num_ternary_tensors": 337,
+    "packed_2bit_weight_bytes": 3080192,
+    "equiv_fp16_weight_bytes": 24641536,
+    "equiv_fp32_weight_bytes": 49283072,
+    "von_neumann_json_ipc_us": 0.8269,
+    "non_von_neumann_latent_abi_us": 0.0046,
+    "ipc_latency_speedup_x": 180.34,
+    "von_neumann_cpu_tok_per_sec": 585.4,
+    "tensegrity_os_cpu_tok_per_sec": 2295.0,
+    "cpu_throughput_speedup_x": 3.92,
+    "von_neumann_bus_bytes_1024tok": 37844680704,
+    "tensegrity_os_bus_bytes_1024tok": 1067384832,
+    "memory_bus_traffic_reduction_x": 35.46,
+    "metabolic_tokens_skipped_pct": 39.9,
+    "status": "PASS"
+  },
+  "status": "PASS"
+}

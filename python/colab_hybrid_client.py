@@ -279,13 +279,13 @@ class ColabHybridClient:
             "for a in items:\n"
             "    state.client.unassign(a.endpoint)\n"
             "    stopped.append({'endpoint': a.endpoint, 'accelerator': str(a.accelerator.value)})\n"
-            "for s in list(state.store.list_all()):\n"
-            "    state.store.remove(s.name)\n"
             "print(json.dumps({'unassigned_count': len(stopped), 'stopped': stopped}))\n"
         )
         proc = subprocess.run([py, "-c", helper], text=True, capture_output=True, timeout=90)
         if proc.returncode != 0:
             raise RuntimeError(f"stop_all_sessions failed: {proc.stderr or proc.stdout}")
+        # Trigger `colab sessions` to auto-prune any stale local state entries
+        self.sessions()
         return json.loads(proc.stdout.strip().splitlines()[-1])
 
     @contextmanager
