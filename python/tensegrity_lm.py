@@ -5,10 +5,10 @@ Directly instantiates all 7 zero-import Lean 4 modules (108 machine-checked theo
   1. Mathematics (Modules 2, 4, 7): Fast Walsh-Hadamard Butterfly + 1.58-bit Ternary `PrecStream`
      `{-1, 0, +1}` linear operators (`BitLinearWalsh`) -> 8x smaller than FP16, 16x smaller than FP32,
      exportable to 2-bit packed hardware bitplanes for zero-multiplication execution.
-  2. Physics I (Module 7): Custom-Autograd Exact Symplectic Hamiltonian Leapfrog Reversibility
-     (`SymplecticReversibleStackFn`) -> O(1) activation memory scaling across depth L.
+  2. Physics I (Module 7): Reversible additive coupling in FP32, with per-block
+     checkpointing during mixed-precision training. Invertibility alone does not imply symplecticity.
   3. Physics II (Modules 4, 6, 7): 4D Non-Abelian Quaternion SU(2) RoPE (`Cl_{0,2} = H`) + 3:1 Hybrid
-     Gated DeltaNet (`beta in (0, 2)` enabling Householder binary involution & zero orthogonal forgetting)
+     Gated DeltaNet (per-token retention and correction with `beta in (0, 2)`)
      + Grouped-Query Anchor Attention -> O(1) state on 75% of layers (12x-48x KV memory compression).
   4. Architectural Mechanics (Modules 6, 7): Fuller-Snelson Tensegrity Equilibrium separating
      continuous 4-stream Birkhoff doubly-stochastic tension cables from sparse Top-K ternary
@@ -29,6 +29,7 @@ import numpy as np
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
+from torch.utils.checkpoint import checkpoint
 
 
 # ==============================================================================
@@ -155,12 +156,11 @@ class QuatSU2RoPE(nn.Module):
 
 
 class QuatGatedDeltaNet(nn.Module):
-    """Exact Chunkwise-Parallel WY Fast-Weight Gated DeltaNet with 4D Quaternion SU(2) RoPE!
-    Solves `(I + tril(diag(beta) K K^T, -1)) E = beta (V - K S_0^T)` on Tensor Cores in
-    chunks of `chunk_size=64`, eliminating sequential Python token loops (64x speedup)
-    while remaining algebraically 100% identical to token-by-token rank-1 Delta Rule
-    (including `beta=1` 1-step memorization, `beta->2` Householder involution, and
-    `O(1)` fixed state `H x Dh x Dh`).
+    """Chunked delta updates with per-token decay and causal quaternion RoPE.
+
+    The chunk size changes the triangular solve schedule, not the recurrence.
+    Given the previous state S, decay to A = alpha_t S, then update
+    S = A + beta_t (v_t - A k_t) k_t^T and emit S q_t.
     """
 
     def __init__(self, dim: int, num_heads: int = 8, chunk_size: int = 32):
@@ -169,6 +169,8 @@ class QuatGatedDeltaNet(nn.Module):
         self.dim = dim
         self.num_heads = num_heads
         self.head_dim = dim // num_heads
+        if chunk_size < 1:
+            raise ValueError("chunk_size must be positive")
         self.chunk_size = chunk_size
         self.q_proj = BitLinearWalsh(dim, dim)
         self.k_proj = BitLinearWalsh(dim, dim)
@@ -190,41 +192,35 @@ class QuatGatedDeltaNet(nn.Module):
         k = F.normalize(self.qrope(k), p=2.0, dim=-1, eps=1e-6)
 
         gates = self.gate_proj(x).view(B, T, H, 2).permute(0, 2, 1, 3)  # (B, H, T, 2)
-        alpha = torch.sigmoid(gates[..., 0] + 2.5).reshape(BH, T)        # chunk decay
-        beta = (2.0 * torch.sigmoid(gates[..., 1] - 0.5)).reshape(BH, T) # step in (0, 2)
+        # FP32 throughout the solve, even under AMP. D[i,j] transports a
+        # write at j through decays j+1..i. No division by small products.
+        with torch.amp.autocast(x.device.type, enabled=False):
+            log_alpha = F.logsigmoid(gates[..., 0].float() + 2.5).reshape(BH, T)
+            beta = (2.0 * torch.sigmoid(gates[..., 1].float() - 0.5)).reshape(BH, T)
+            qf = q.reshape(BH, T, Dh).float()
+            kf = k.reshape(BH, T, Dh).float()
+            vf = v.reshape(BH, T, Dh).float()
+            S = torch.zeros(BH, Dh, Dh, device=x.device, dtype=torch.float32)
+            outs: List[torch.Tensor] = []
+            for start in range(0, T, self.chunk_size):
+                sl = slice(start, start + self.chunk_size)
+                Qc, Kc, Vc = qf[:, sl], kf[:, sl], vf[:, sl]
+                bc = beta[:, sl, None]
+                # Below exp(-104) the transport already rounds to zero in fp32.
+                prefix = log_alpha[:, sl].clamp_min(-104).cumsum(1)
+                carry = prefix.exp().unsqueeze(-1)
+                diff = prefix.unsqueeze(2) - prefix.unsqueeze(1)
+                decay = torch.tril(diff.clamp_max(0).exp())
 
-        qf = q.reshape(BH, T, Dh).float()
-        kf = k.reshape(BH, T, Dh).float()
-        vf = v.reshape(BH, T, Dh).float()
-        af = alpha.float()
-        bf = beta.float()
-
-        S = torch.zeros(BH, Dh, Dh, device=x.device, dtype=torch.float32)
-        outs: List[torch.Tensor] = []
-        cs = self.chunk_size
-
-        for start in range(0, T, cs):
-            end = min(start + cs, T)
-            clen = end - start
-            Qc = qf[:, start:end, :]   # (BH, clen, Dh)
-            Kc = kf[:, start:end, :]   # (BH, clen, Dh)
-            Vc = vf[:, start:end, :]   # (BH, clen, Dh)
-            bc = bf[:, start:end]      # (BH, clen)
-            # Smooth chunk retention gate
-            ac_chunk = af[:, start:end].mean(dim=-1, keepdim=True).unsqueeze(-1)
-            S = ac_chunk * S
-
-            # Exact WY unit lower-triangular system: L @ E = bc * (Vc - Kc @ S^T)
-            eye_c = torch.eye(clen, device=x.device, dtype=torch.float32).unsqueeze(0)
-            kk_strict = torch.tril(torch.bmm(Kc, Kc.transpose(1, 2)), diagonal=-1)
-            L_mat = eye_c + bc.unsqueeze(-1) * kk_strict
-            rhs = bc.unsqueeze(-1) * (Vc - torch.bmm(Kc, S.transpose(1, 2)))
-            E = torch.linalg.solve_triangular(L_mat, rhs, upper=False, unitriangular=True)
-
-            qk_causal = torch.tril(torch.bmm(Qc, Kc.transpose(1, 2)), diagonal=0)
-            Yc = torch.bmm(Qc, S.transpose(1, 2)) + torch.bmm(qk_causal, E)
-            S = S + torch.bmm(E.transpose(1, 2), Kc)
-            outs.append(Yc)
+                kt = Kc.transpose(1, 2)
+                st = S.transpose(1, 2)
+                # Diagonal is implicit. Gradients of entries above it must vanish.
+                lower = torch.tril(decay * torch.bmm(Kc, kt), diagonal=-1)
+                rhs = bc * (Vc - carry * torch.bmm(Kc, st))
+                E = torch.linalg.solve_triangular(bc * lower, rhs, upper=False, unitriangular=True)
+                outs.append(carry * torch.bmm(Qc, st) + torch.bmm(decay * torch.bmm(Qc, kt), E))
+                writes = E * decay[:, -1, :, None]
+                S = carry[:, -1:] * S + torch.bmm(writes.transpose(1, 2), Kc)
 
         y = torch.cat(outs, dim=1).view(B, H, T, Dh).to(x.dtype).transpose(1, 2).reshape(B, T, C)
         return self.o_proj(self.out_norm(y))
@@ -271,6 +267,33 @@ def sinkhorn_birkhoff(logits: torch.Tensor, iters: int = 8) -> torch.Tensor:
         M = M / M.sum(dim=-1, keepdim=True).clamp(min=1e-6)
         M = M / M.sum(dim=-2, keepdim=True).clamp(min=1e-6)
     return M
+
+
+@torch.no_grad()
+def causal_surprise_mask(x: torch.Tensor, skip_ratio: float, window: int = 32) -> torch.Tensor:
+    """Active tokens in each row using a trailing surprise rank, including self.
+
+    Skip the floor(skip_ratio * n) lowest ranks among the n available
+    observations. The current token ranks first among equal scores. This is
+    an online threshold, not an exact quota over a future batch.
+    """
+    if not 0 <= skip_ratio <= 1 or window < 1:
+        raise ValueError("skip_ratio must be in [0, 1] and window must be positive")
+    if skip_ratio == 0 or skip_ratio == 1:
+        return torch.full(x.shape[:2], skip_ratio == 0, dtype=torch.bool, device=x.device)
+    surprise = F.pad(x.float().diff(dim=1).abs().mean(dim=-1), (1, 0))
+    history = F.pad(surprise, (window - 1, 0), value=float("inf")).unfold(1, window, 1)
+    rank = 1 + (history < surprise.unsqueeze(-1)).sum(-1)
+    n = torch.arange(1, x.size(1) + 1, device=x.device).clamp_max(window)
+    return rank > skip_ratio * n
+
+
+def route_experts(logits: torch.Tensor, top_k: int) -> Tuple[torch.Tensor, torch.Tensor]:
+    """Prefer lower expert indices on exact ties, independently for each token."""
+    if not 1 <= top_k <= logits.size(-1):
+        raise ValueError("top_k must be between 1 and the expert count")
+    indices = logits.argsort(dim=-1, descending=True, stable=True)[..., :top_k]
+    return F.softmax(logits.gather(-1, indices), dim=-1), indices
 
 
 class TensegrityAllostericMoE(nn.Module):
@@ -326,25 +349,7 @@ class TensegrityAllostericMoE(nn.Module):
         tension_flow = torch.einsum("ij,btjd->btid", M_birk, x_streams).reshape(B, T, C)
         base_out = self.tension_scale * (tension_flow - x)
 
-        # 2. Biological Predictive-Coding Surprise Metric: s_t = ||x_t - x_{t-1}||_1 / C
-        if T > 1:
-            pred = torch.cat([x[:, :1, :], x[:, :-1, :]], dim=1)
-        else:
-            pred = torch.zeros_like(x)
-        surprise = (x - pred).abs().mean(dim=-1)  # (B, T)
-
-        if self.metabolic_skip_ratio > 0.0 and T >= 4:
-            # Skip bottom `metabolic_skip_ratio` predictable tokens (zero compression-strut compute!)
-            k_keep = max(1, int(round((1.0 - self.metabolic_skip_ratio) * (B * T))))
-            flat_s = surprise.reshape(-1)
-            if k_keep < B * T:
-                thresh = torch.topk(flat_s, k_keep, largest=True).values.min()
-                active_mask = (flat_s >= thresh)
-            else:
-                active_mask = torch.ones_like(flat_s, dtype=torch.bool)
-        else:
-            active_mask = torch.ones(B * T, device=x.device, dtype=torch.bool)
-
+        active_mask = causal_surprise_mask(x, self.metabolic_skip_ratio).reshape(-1)
         self.last_active_token_fraction = float(active_mask.float().mean().item())
 
         x_flat = x.reshape(B * T, C)
@@ -354,8 +359,7 @@ class TensegrityAllostericMoE(nn.Module):
 
         x_act = x_flat.index_select(0, active_idx)  # (N_act, C)
         logits = self.router(x_act)
-        top_w, top_i = torch.topk(logits, self.top_k, dim=-1)  # (N_act, K)
-        top_w = F.softmax(top_w, dim=-1)
+        top_w, top_i = route_experts(logits, self.top_k)
         kappa = self.allosteric_cofactor(x_act)               # (N_act, 1)
 
         # Pre-normalize & FWHT once across all active tokens, then gather batched ternary weights!
@@ -445,6 +449,21 @@ class SymplecticBlock(nn.Module):
         return y1, y2
 
 
+def train_coupling_stack(x1: torch.Tensor, x2: torch.Tensor, blocks: nn.ModuleList):
+    """Use the original block inputs in low precision to avoid branch drift.
+
+    At hard routing boundaries, undoing a rounded update may choose a
+    different gate or expert. AMP therefore retains one checkpoint per
+    block rather than claiming a depth-independent backward footprint.
+    """
+    if torch.is_autocast_enabled(x1.device.type) or x1.dtype in (torch.float16, torch.bfloat16):
+        for block in blocks:
+            x1, x2 = checkpoint(block.forward_step, x1, x2, use_reentrant=False)
+        return x1, x2
+    params = [p for block in blocks for p in block.parameters()]
+    return _SymplecticReversibleStackFn.apply(x1, x2, blocks, *params)
+
+
 class _SymplecticReversibleStackFn(torch.autograd.Function):
     """Custom autograd executing an L-layer Symplectic Leapfrog stack while saving
     ONLY the final `(y1_L, y2_L)` state — reconstructing `(x1_l, x2_l)` backwards
@@ -454,8 +473,9 @@ class _SymplecticReversibleStackFn(torch.autograd.Function):
     @staticmethod
     def forward(ctx, x1: torch.Tensor, x2: torch.Tensor, blocks: nn.ModuleList, *params):
         ctx.blocks = blocks
-        ctx.autocast_enabled = torch.is_autocast_enabled()
-        ctx.autocast_dtype = torch.get_autocast_gpu_dtype() if torch.cuda.is_available() else torch.bfloat16
+        ctx.device_type = x1.device.type
+        ctx.autocast_enabled = torch.is_autocast_enabled(ctx.device_type)
+        ctx.autocast_dtype = torch.get_autocast_dtype(ctx.device_type)
         with torch.no_grad():
             for blk in blocks:
                 x1, x2 = blk.forward_step(x1, x2)
@@ -471,7 +491,7 @@ class _SymplecticReversibleStackFn(torch.autograd.Function):
         for p in all_params:
             p.grad = None
 
-        with torch.amp.autocast("cuda", enabled=ctx.autocast_enabled, dtype=ctx.autocast_dtype):
+        with torch.amp.autocast(ctx.device_type, enabled=ctx.autocast_enabled, dtype=ctx.autocast_dtype):
             for blk in reversed(blocks):
                 rs = blk.res_scale
                 # 1. Reconstruct x2 = y2 - rs * G(y1) and backprop through rs * G(y1)
@@ -568,8 +588,7 @@ class DASTensegrityLM(nn.Module):
         h = self.tok_emb(idx) + self.engram(idx)
         x1, x2 = torch.chunk(h, 2, dim=-1)
         if self.cfg.use_reversible_autograd and self.training and torch.is_grad_enabled():
-            params = [p for blk in self.blocks for p in blk.parameters()]
-            y1, y2 = _SymplecticReversibleStackFn.apply(x1, x2, self.blocks, *params)
+            y1, y2 = train_coupling_stack(x1, x2, self.blocks)
         else:
             y1, y2 = x1, x2
             for blk in self.blocks:

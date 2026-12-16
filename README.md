@@ -1,5 +1,7 @@
 # DAS-TensegrityOS (`das-tensegrity-os`)
 
+> **因果性修复** · [数学证明、回归与复验条件](research/math-fixes-2026-12/REPORT.md)。以下 PPL、跳过率、显存和速度均为旧实现记录。新版本采用逐词衰减和单序列历史路由，混合精度训练按块保存检查点。旧权重需重评。
+
 **Cross-Disciplinary Reconstructed Low-Overhead Foundation Model & Non-Von-Neumann Direct-Coupled Tensor Dataflow Operating Microkernel**
 
 **基于 108 条零外部导入 Lean 4 定理与跨学科结构洞见（数学 / 物理辛可逆 / 四元数 $\mathrm{SU}(2)$ / 建筑张拉整体力学 / 化学变构催化 / 生物皮层预测编码）重构的极低开销基座模型与跨平台（Windows NT `MapViewOfFile` + Linux POSIX `mmap`）非冯诺依曼纯 Rust 张量数据流微内核**
